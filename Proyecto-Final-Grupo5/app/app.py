@@ -129,7 +129,11 @@ if st.sidebar.button("Nueva conversación") or "session_id" not in state:
     state.messages = []
     state.draft = None
     state.case = None
+    state.pop("filing_error", None)
 st.sidebar.caption(f"Sesión {state.session_id}")
+
+if filing_error := state.pop("filing_error", None):
+    st.error(filing_error)
 
 if not state.messages:
     st.info("Describe lo que ocurrió y escribe el número de pedido si lo tienes.")
@@ -142,6 +146,7 @@ if prompt := st.chat_input("Describe tu solicitud", max_chars=2000):
     if not prompt:
         st.warning("Escribe un mensaje antes de enviarlo.")
     else:
+        state.draft = None
         user_message = {"role": "user", "text": prompt}
         state.messages.append(user_message)
         show_message(user_message)
@@ -180,6 +185,11 @@ if draft := state.draft:
         if has_text_fields(case, ("caseId", "orderId", "category", "decision", "createdAt")):
             state.case = case
             state.draft = None
+            st.rerun()
+        error = raw.get("error") if isinstance(raw, dict) else None
+        if isinstance(error, dict) and error.get("code") == "DRAFT_UNAVAILABLE":
+            state.draft = None
+            state.filing_error = output
             st.rerun()
         st.error("La respuesta no incluyó el radicado completo. Puedes reintentar." if success else output)
 

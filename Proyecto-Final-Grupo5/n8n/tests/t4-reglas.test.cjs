@@ -176,7 +176,7 @@ test('el cableado pasa por la lectura parametrizada y el motor, sin credenciales
   assert.deepEqual(destinos('¿Evaluar dictamen?', 1), ['Responder JSON']);
   assert.deepEqual(destinos('Leer política y festivos', 0), ['Evaluar solicitud']);
   assert.deepEqual(destinos('Leer política y festivos', 1), ['Responder falla de políticas']);
-  assert.deepEqual(destinos('Evaluar solicitud'), ['Responder JSON']);
+  assert.deepEqual(destinos('Evaluar solicitud'), ['¿Preparar borrador?']);
   assert.deepEqual(destinos('Responder falla de políticas'), ['Responder JSON']);
   const lectura = nodo('Leer política y festivos');
   assert.equal(lectura.onError, 'continueErrorOutput');

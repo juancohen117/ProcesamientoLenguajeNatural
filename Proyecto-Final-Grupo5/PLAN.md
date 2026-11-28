@@ -9,7 +9,7 @@ Streamlit → internal n8n HTTP webhooks → agent, rules, and persistence → P
 | Streamlit | Receive messages, validate format and length, keep visible history for each session, display the received JSON, present the confirmation form, and generate the PDF receipt. If attachments are enabled, the application validates them and extracts their contents. |
 | n8n · Chat | Validate the contract, classify the request with the AI Agent at temperature 0, look up the authorized order, and assess the applicable policy. |
 | n8n · Case filing | Validate confirmation, session ownership, and draft expiration. Create the case idempotently and return the stored record. |
-| PostgreSQL | Store orders, versioned policies, the test calendar, memory, drafts, and cases. A unique constraint on `casos.draft_id` supports idempotency. |
+| PostgreSQL | Store orders, versioned policies, the test calendar, memory, drafts, and cases. A unique constraint on `jaleco_cases.casos.draft_id` enforces idempotency. |
 
 PostgreSQL stores Jaleco data. It supports scripted seeding and can enforce consistency and uniqueness within a transaction when case filing is added. n8n uses SQLite in its own persistent volume for workflow configuration. T2 seeds orders, policies, and a holiday calendar on an empty PostgreSQL volume. The n8n credential has read-only access to those tables. The Google Sheets credentials and the course workflow test document the T0 setup.
 
@@ -28,9 +28,9 @@ T3 keeps the T2 reader credential on the lookup subworkflow. A separate `jaleco_
 | `evaluar_solicitud` | Given the retrieved order and policy, calculate the outcome using the calendar, cutoff date, and evidence fields. | Use deterministic code and set test dates outside the chat. The structured result determines the decision returned to the user. |
 | `radicar_caso` | Call through the write webhook with `sessionId`, `draftId`, and explicit boolean confirmation. | Reject case creation through free-form chat. Do not accept draft fields modified by the client. |
 
-In T3, the agent classifies the request and decides whether a follow-up refers to the historical candidate. An explicit current ID requires a tool call. n8n validates the single-key category object and uses `sin_clasificar` for invalid values. It builds the Spanish response and the evidence from the tool observation for the authorized ID. Intermediate steps stay internal. T4 determines policy outcomes from structured source data. T5 will store immutable, expiring drafts and will use the draft ID as an idempotency key while enforcing session ownership.
+In T3, the agent classifies the request and decides whether a follow-up refers to the historical candidate. An explicit current ID requires a tool call. n8n validates the single-key category object and uses `sin_clasificar` for invalid values. It builds the Spanish response and the evidence from the tool observation for the authorized ID. Intermediate steps stay internal. T4 determines policy outcomes from structured source data. T5 stores immutable, expiring drafts and uses the draft ID as an idempotency key while enforcing session ownership.
 
-For a follow-up about the same claim, the agent retains the previous valid category and calls the order lookup again. The prompt distinguishes that follow-up from a new claim or an isolated question. The OpenRouter node is the single place to set the model and its generation parameters. T3 pins Nemotron with temperature 0, a 1,024-token output limit, an 18-second provider timeout, and zero automatic retries. The agent runs up to three iterations. Compare a future model with the same contract tests and fresh sessions.
+For a follow-up about the same claim, the agent retains the previous valid category and calls the order lookup again. The prompt distinguishes that follow-up from a new claim or an isolated question. The OpenRouter node is the single place to set the model and its generation parameters. The workflow pins Gemini 3.1 Flash-Lite with temperature 0, a 1,024-token output limit, an 18-second provider timeout, and zero automatic retries. T4 and T5 evidence records the original Nemotron baseline. The agent runs up to three iterations. Compare a future model with the same contract tests and fresh sessions.
 
 ## HTTP contract
 
@@ -70,15 +70,15 @@ Both endpoints accept `Content-Type: application/json`. `sessionId` is a UUID th
 
 Each item in `evidence` includes `source` and `recordId` and may include the fields used under `data`. When a draft is available, `draft` contains `draftId`, `orderId`, `category`, and `decision`. Expected outcomes are `elegible_preliminar`, `fuera_de_plazo_preliminar`, `evidencia_pendiente`, and `revision_humana`.
 
-Successful responses include `classification.category` with one of the five values in the SPEC. A turn without an unambiguous reference receives a clarification with `evidence: []`. An unknown ID receives a correction prompt with the same shape. `draft` is always `null` through T4.
+Successful responses include `classification.category` with one of the five values in the SPEC. A turn without an unambiguous reference receives a clarification with `evidence: []`. An unknown ID receives a correction prompt with the same shape. `draft` is `null` whenever no assessment is available.
 
 ### Rule assessment (T4)
 
 After validating the category and the grounded order, n8n queries PostgreSQL for policies effective on the delivery date and holiday rows after delivery. The rule node selects the most recent applicable version and computes the preliminary result. Only the validated category comes from the model.
 
-Successful chat responses include `assessment`, which is `null` unless the category is known and the order was verified. `draft` remains `null` in T4. Evidence lists the order first, followed by the policy used (`politicas`, record ID `<policyId>@<version>`) and the holidays that shifted the deadline (`festivos`, record ID equal to the ISO date). A failed policy or calendar read returns `503 DATA_SOURCE_UNAVAILABLE`.
+Successful chat responses include `assessment`, which is `null` unless the category is known and the order was verified. Each turn with an assessment prepares a new draft, regardless of the preliminary decision. Evidence lists the order first, followed by the policy used (`politicas`, record ID `<policyId>@<version>`) and the holidays that shifted the deadline (`festivos`, record ID equal to the ISO date). A failed policy or calendar read returns `503 DATA_SOURCE_UNAVAILABLE`.
 
-For example, JS-101 evaluated on 2026-11-23 returns this response.
+For example, JS-101 evaluated on 2026-11-23 returns this assessment and a draft.
 
 ```json
 {
@@ -89,7 +89,7 @@ For example, JS-101 evaluated on 2026-11-23 returns this response.
       "rule": {"mode": "deadline", "channel": "online", "startField": "deliveredOn", "window": {"value": 5, "unit": "business_days"}, "source": "Ley 1480 de 2011, artículo 47"}}},
     {"source": "festivos", "recordId": "2026-11-16", "data": {"holidayDate": "2026-11-16", "holidayName": "Independencia de Cartagena"}}
   ],
-  "draft": null,
+  "draft": {"draftId": "630a57b4-dd5a-491b-901b-67124ea2c474", "orderId": "JS-101", "category": "retracto", "decision": "elegible_preliminar"},
   "classification": {"category": "retracto"},
   "assessment": {
     "decision": "elegible_preliminar",
@@ -141,7 +141,7 @@ Invalid rule inputs are checked before comparing dates. Missing calendar coverag
 
 #### Reference cases
 
-The independent oracle in `eval/oraculo_t4.py` supplies the expected results. JS-900 and JS-901 are test fixtures. Streamlit displays the server assessment and raw response. T5 will copy the assessment into the immutable draft and reuse its decision at filing.
+The independent oracle in `eval/oraculo_t4.py` supplies the expected results. JS-900 and JS-901 are test fixtures. Streamlit displays the server assessment and raw response. T5 copies the assessment and evidence into the immutable draft and reuses the stored decision when filing.
 
 | ID | Category and order | Evaluation date | Expected result |
 | --- | --- | --- | --- |
@@ -168,11 +168,15 @@ The independent oracle in `eval/oraculo_t4.py` supplies the expected results. JS
 
 The endpoint returns `201` when it creates a case and `200` when it retrieves an existing case for the same draft. Both responses include `output` and `case`. The `case` object contains `caseId`, `orderId`, `category`, `decision`, and an ISO 8601 `createdAt` timestamp.
 
-Through T3, the endpoint validates the request and returns `503 PERSISTENCE_UNAVAILABLE` for a valid confirmation. Case creation and retries are implemented in T5.
+The webhook requires valid UUIDs and a literal boolean `confirmed: true`. All case fields come from the stored draft and case rows. Extra body fields cannot override them. Request validation precedes database access.
+
+The chat creates one draft per assessed turn. Each draft holds the grounded assessment and evidence and allows a first filing within 30 minutes on the database clock. Filing locks the draft scoped to the session, returns any existing case first, then checks the expiry and inserts in the same transaction. An identical retry by the original session returns the stored case after expiry. Another session gets the same `404 DRAFT_UNAVAILABLE` as a missing or expired unfiled draft. A separate draft requires a separate confirmation.
+
+The roles `jaleco_draft` and `jaleco_filer` can each execute only their designated function in `jaleco_cases`. Neither role has direct access to the tables. The functions are owned by a no-login role. The filing webhook makes no model calls.
 
 ### Errors
 
-Application error responses include Spanish text in `output` and a diagnostic `error.code`. They use `400` for invalid input or missing explicit confirmation, `404` for an inaccessible or expired unfiled draft once filing is available, and `503` for unavailable dependencies. T3 distinguishes `MEMORY_UNAVAILABLE`, `AGENT_UNAVAILABLE`, and `DATA_SOURCE_UNAVAILABLE`. A missing required tool call is an agent failure. An invalid observation from the lookup tool is a source failure. Native n8n Header Auth returns `403` for a missing or wrong key before workflow execution and may return plain text. The client handles responses outside the application schema.
+Application error responses include Spanish text in `output` and a diagnostic `error.code`. They use `400` for invalid input or missing explicit confirmation, `404 DRAFT_UNAVAILABLE` for an inaccessible or expired unfiled draft, and `503` for unavailable dependencies. Draft preparation and filing report `503 PERSISTENCE_UNAVAILABLE` for database errors. T3 distinguishes `MEMORY_UNAVAILABLE`, `AGENT_UNAVAILABLE`, and `DATA_SOURCE_UNAVAILABLE`. A missing required tool call is an agent failure. An invalid observation from the lookup tool is a source failure. Native n8n Header Auth returns `403` for a missing or wrong key before workflow execution and may return plain text. The client handles responses outside the application schema.
 
 ## Risks and checks
 

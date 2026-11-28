@@ -116,14 +116,19 @@ test('the published webhook classifies Spanish claims and isolates conversation 
     assert.equal(response.status, 200, chatInput);
     const body = await response.json();
     assert.deepEqual(body.classification, { category }, chatInput);
-    assert.equal(body.draft, null, chatInput);
     const pedidos = body.evidence.filter(item => item.source === 'pedidos').map(item => item.recordId);
     assert.deepEqual(pedidos, recordId ? [recordId] : [], chatInput);
     assert.equal(body.assessment === null, !recordId || category === 'sin_clasificar', chatInput);
     if (body.assessment) {
+      assert.match(body.draft?.draftId ?? '', /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+      assert.deepEqual(body.draft, {
+        draftId: body.draft.draftId, orderId: recordId, category, decision: body.assessment.decision,
+      });
       assert.equal(body.assessment.clock, 'system', chatInput);
       assert.notEqual(body.assessment.assessedOn, '1900-01-01', chatInput);
       assert.equal(body.assessment.orderId, recordId, chatInput);
+    } else {
+      assert.equal(body.draft, null, chatInput);
     }
     if (recordId === 'JS-101') {
       assert.equal(body.assessment.deadline, '2026-11-23', chatInput);

@@ -61,6 +61,28 @@ def has_text_fields(record, fields):
     )
 
 
+def show_assessment(assessment):
+    if not isinstance(assessment, dict) or assessment.get("decision") not in DECISIONS:
+        return
+    st.caption("Dictamen preliminar")
+    st.write(DECISIONS[assessment["decision"]])
+    if assessment.get("policyId") and assessment.get("policyVersion") is not None:
+        st.text(f"Regla · {assessment['policyId']} v{assessment['policyVersion']}")
+    if assessment.get("policySource"):
+        st.text(assessment["policySource"])
+    for field, label in (
+        ("referenceDate", "Fecha de referencia"),
+        ("assessedOn", "Fecha de evaluación"),
+        ("deadline", "Fecha límite"),
+    ):
+        if assessment.get(field):
+            st.text(f"{label} · {assessment[field]}")
+    if holidays := assessment.get("holidaysApplied"):
+        st.text(f"Festivos aplicados · {', '.join(holidays)}")
+    if "serial" in (assessment.get("missingEvidence") or []):
+        st.text("Soporte pendiente · Número de serie")
+
+
 def show_message(message):
     with st.chat_message(message["role"]):
         if message.get("error"):
@@ -68,8 +90,10 @@ def show_message(message):
         else:
             st.write(message["text"])
         if message.get("raw") is not None:
+            raw = message["raw"]
+            if isinstance(raw, dict) and not message.get("error"):
+                show_assessment(raw.get("assessment"))
             with st.expander("Evidencia · respuesta cruda"):
-                raw = message["raw"]
                 if isinstance(raw, (dict, list)):
                     st.json(raw)
                 else:

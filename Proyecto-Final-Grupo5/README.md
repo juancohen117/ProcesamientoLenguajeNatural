@@ -22,7 +22,8 @@ Proyecto-Final-Grupo5/
 │   ├── consultar-pedido.json
 │   └── db/
 │       ├── init.sql
-│       └── 002-chat-memory.sql
+│       ├── 002-chat-memory.sql
+│       └── 003-t4-datos.sql
 ├── app/
 │   ├── app.py
 │   ├── requirements.txt
@@ -40,30 +41,48 @@ Proyecto-Final-Grupo5/
 
 Use [Docker Engine para Ubuntu](https://docs.docker.com/engine/install/ubuntu/) con el complemento Compose. En Windows, ejecute estos pasos desde Ubuntu en WSL y mantenga abierta esa terminal mientras use los servicios. Compruebe el daemon con `sudo docker version` y el complemento con `sudo docker compose version`.
 
-1. Desde `Proyecto-Final-Grupo5/`, copie `.env.example` como `.env` si aún no lo tiene. Genere un valor diferente para cada secreto con `openssl rand -hex 24`. Complete `POSTGRES_PASSWORD`, `JALECO_READER_PASSWORD`, `JALECO_MEMORY_PASSWORD` y `N8N_WEBHOOK_KEY`. Si viene de T2, agregue la contraseña de memoria a su archivo actual y conserve los valores que ya usa. El `.env` se queda en su máquina.
+1. Prepare la configuración fuera de Git y OneDrive. Para una instalación nueva, genere los secretos desde Ubuntu con el siguiente bloque. Si conserva un volumen de n8n anterior, use su clave de cifrado existente.
+
+   ```sh
+   (
+     set -euC
+     umask 077
+     config="$HOME/.config/jaleco/t4"
+     install -d -m 700 "$config"
+     openssl rand -hex 32 | tr -d '\n' > "$config/n8n-encryption-key"
+     {
+       for secret in POSTGRES_PASSWORD JALECO_READER_PASSWORD JALECO_MEMORY_PASSWORD N8N_WEBHOOK_KEY; do
+         printf '%s=%s\n' "$secret" "$(openssl rand -hex 32)"
+       done
+       printf 'JALECO_N8N_KEY_FILE=%s\n' "$config/n8n-encryption-key"
+     } > "$config/compose.env"
+   )
+   ```
 2. Valide y levante la pila.
 
    ```sh
-   sudo docker compose config --quiet
-   sudo docker compose up -d --build --wait
-   sudo docker compose ps
+   jaleco() { sudo docker compose --env-file "$HOME/.config/jaleco/t4/compose.env" -p jaleco-t4 "$@"; }
+   jaleco config --quiet
+   jaleco up -d --build --wait
+   jaleco ps
    ```
 
-3. Si usa un volumen existente de T2, aplique la migración de memoria después del arranque. El mismo SQL se ejecuta automáticamente durante la instalación en un volumen vacío.
+3. Para actualizar un volumen existente, use su nombre de proyecto Compose y conserve sus contraseñas de PostgreSQL. Aplique las migraciones pendientes. En un volumen vacío, PostgreSQL las ejecuta al inicializar.
 
    ```sh
-   sudo docker compose exec -T postgres psql -U postgres -d jaleco -f /docker-entrypoint-initdb.d/02-chat-memory.sql
+   jaleco exec -T postgres psql -U postgres -d jaleco -f /docker-entrypoint-initdb.d/02-chat-memory.sql
+   jaleco exec -T postgres psql -U postgres -d jaleco -f /docker-entrypoint-initdb.d/03-t4-datos.sql
    ```
 
 4. Abra el editor local de n8n en `http://localhost:5678`. Cree la cuenta de propietario si es una instalación nueva. Importe `n8n/consultar-pedido.json`, vincule su nodo de PostgreSQL a `jaleco_reader` y publique primero ese subworkflow.
 5. Importe `n8n/workflow.json`. Si actualiza una instalación de T2, guarde la versión anterior y actualice el workflow principal existente para conservar las rutas. Seleccione el subworkflow publicado en **consultar_pedido**. Asigne la misma credencial **Header Auth** a **Webhook chat** y **Webhook radicación**, con la cabecera `X-Jaleco-Key` y el valor de `N8N_WEBHOOK_KEY`.
-6. Asocie **Postgres Chat Memory** a una credencial PostgreSQL con usuario `jaleco_memory` y contraseña `JALECO_MEMORY_PASSWORD`. Las dos credenciales PostgreSQL usan host `postgres`, puerto `5432`, base `jaleco` y SSL deshabilitado para la red local. La credencial de `jaleco_reader` usa `JALECO_READER_PASSWORD`.
-7. Cree una credencial **OpenRouter** con su clave en n8n y vincúlela a **OpenRouter Chat Model**. El export fija `nvidia/nemotron-3.5-super-vl:free` con temperatura cero. Guarde y publique el workflow principal. Para cambiar a un modelo de pago, actualice el modelo en ese nodo y repita las pruebas con sesiones nuevas.
+6. Asocie **Postgres Chat Memory** a una credencial PostgreSQL con usuario `jaleco_memory` y contraseña `JALECO_MEMORY_PASSWORD`. Vincule **Leer política y festivos** a `jaleco_reader`, que usa `JALECO_READER_PASSWORD`. Ambas credenciales usan host `postgres`, puerto `5432`, base `jaleco` y SSL deshabilitado en la red interna.
+7. Cree **Jaleco OpenRouter** como credencial OpenRouter. Pegue la clave directamente en **API Key** en el editor local y vincule la credencial a **OpenRouter Chat Model**. El export fija `nvidia/nemotron-3.5-super-vl:free` con temperatura cero. Publique el workflow principal.
 8. Abra Streamlit en `http://localhost:8501`. Envíe «Quiero devolver el pedido JS-101 porque cambié de opinión» y luego «¿Qué día lo recibí?». La evidencia de ambos turnos debe mostrar `JS-101` y `2026-11-13`. Pulse **Nueva conversación** y repita la segunda pregunta. Streamlit debe pedir el ID. El panel **Evidencia · respuesta cruda** también muestra `classification.category`.
 
-La carga SQL se ejecuta al inicializar un volumen de PostgreSQL vacío. `sudo docker compose stop` detiene los servicios y conserva sus volúmenes. Para repetir desde cero sin afectar sus datos, cree otro `.env` con secretos nuevos y puertos libres, por ejemplo `N8N_HOST_PORT=15678` y `STREAMLIT_HOST_PORT=18501`. Desde una copia limpia del proyecto ejecute `sudo docker compose -p jaleco-t2-check up -d --build --wait` y repita la configuración de n8n en el nuevo puerto.
+`jaleco stop` detiene los servicios y conserva sus volúmenes. Si los puertos de ejemplo están ocupados, use `N8N_HOST_PORT=15678` y `STREAMLIT_HOST_PORT=18501` en el archivo privado y ajuste las direcciones locales de los ejemplos. Los puertos de ambos servicios están ligados a loopback. PostgreSQL queda en la red interna compartida con n8n.
 
-Para trabajar únicamente en la interfaz, instale `app/requirements.txt` en un entorno virtual y ejecute `python -m streamlit run app/app.py` desde esta carpeta. En ese caso use `app/.env.example` como plantilla y ajuste `app/.env` con `N8N_BASE_URL=http://localhost:5678` y la clave del webhook local. Con Compose, la aplicación recibe la URL interna y la clave desde su servicio.
+Para trabajar únicamente en la interfaz, instale `app/requirements.txt` y ejecute `python -m streamlit run app/app.py`. Configure `N8N_BASE_URL` y `N8N_WEBHOOK_KEY` en el entorno del proceso de Streamlit. Con Compose, Streamlit llama a `http://n8n:5678`.
 
 ## Verificar T3
 
@@ -71,10 +90,21 @@ Desde la carpeta del proyecto, use Node.js 22 o posterior para ejecutar las comp
 
 ```sh
 node --test n8n/tests/t3-contract.test.cjs
-JALECO_T3_URL=http://127.0.0.1:5678/webhook/jaleco-chat node --env-file=.env --test n8n/tests/t3-contract.test.cjs
+JALECO_T3_URL=http://127.0.0.1:5678/webhook/jaleco-chat \
+  node --env-file="$HOME/.config/jaleco/t4/compose.env" --test n8n/tests/t3-contract.test.cjs
 ```
 
 Use los mismos casos al cambiar de modelo. La prueba genera sesiones nuevas para cada corrida y los ejemplos de desarrollo son independientes del corpus reservado para T6.
+
+## Verificar T4
+
+El nodo **Evaluar solicitud** implementa el contrato de `PLAN.md`. Las pruebas locales comparan R1–R12 con un oráculo independiente. Requieren Node.js 22 y Python 3.
+
+```sh
+node --test n8n/tests/t3-contract.test.cjs n8n/tests/t4-reglas.test.cjs
+```
+
+Para capturar el recorrido de n8n, use una clave de webhook desechable y `JALECO_SAVE_SUCCESS=all` en el archivo privado. Recree n8n antes de la prueba. Conserve el JSON público y la evidencia saneada de los nodos de lectura y evaluación. Luego quite esa variable, sustituya la clave en la credencial Header Auth y en la configuración de Streamlit, y recree los servicios.
 
 ## Demostración prevista
 

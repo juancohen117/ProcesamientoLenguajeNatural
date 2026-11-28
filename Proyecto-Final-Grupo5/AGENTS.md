@@ -9,7 +9,7 @@
 
 ## Running the project
 
-Run Docker Compose from this directory to start PostgreSQL, n8n, and Streamlit. Follow `README.md` to set local credentials, import the workflow, and publish it on the pinned n8n version. For client-only development, install `app/requirements.txt` and run `python -m streamlit run app/app.py` against a configured local webhook.
+Run Docker Compose from this directory to start PostgreSQL, n8n, and Streamlit. Follow `README.md` to place local secrets outside the checkout, import the workflows, and publish them on the pinned n8n version. For client-only development, install `app/requirements.txt` and run `python -m streamlit run app/app.py` against a configured local webhook.
 
 ## Project rules
 

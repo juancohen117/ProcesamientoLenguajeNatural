@@ -7,7 +7,7 @@ Streamlit → internal n8n HTTP webhooks → agent, rules, and persistence → P
 | Component | Responsibility |
 | --- | --- |
 | Streamlit | Receive messages, validate format and length, keep visible history for each session, display the received JSON, present the confirmation form, and generate the PDF receipt. If attachments are enabled, the application validates them and extracts their contents. |
-| n8n · Chat | Validate the contract, classify the request with the AI Agent at temperature 0, and look up the authorized order. T4 adds rule evaluation and T5 adds filing. |
+| n8n · Chat | Validate the contract, classify the request with the AI Agent at temperature 0, look up the authorized order, and assess the applicable policy. |
 | n8n · Case filing | Validate confirmation, session ownership, and draft expiration. Create the case idempotently and return the stored record. |
 | PostgreSQL | Store orders, versioned policies, the test calendar, memory, drafts, and cases. A unique constraint on `casos.draft_id` supports idempotency. |
 
@@ -15,7 +15,7 @@ PostgreSQL stores Jaleco data. It supports scripted seeding and can enforce cons
 
 The contract retains `sessionId`, `chatInput`, and `output` from the course example. The Respond to Webhook node returns a JSON object with a stable schema. The interface uses that object and records the response body as evidence for the turn.
 
-T2 uses a single Compose network with both browser-facing ports bound to loopback. Streamlit reaches n8n by service name. Local setup requires attaching a Header Auth credential to both webhook nodes and a PostgreSQL credential to the lookup node before publishing.
+Compose binds both browser-facing ports to loopback. PostgreSQL is reachable from n8n on a separate internal network. Local secrets live outside the checkout and the n8n encryption key is mounted from a private file. The public administrative API and execution payload retention are disabled by default. Streamlit reaches n8n by service name. Local setup requires attaching a Header Auth credential to both webhook nodes and a PostgreSQL credential to the lookup node before publishing.
 
 T3 keeps the T2 reader credential on the lookup subworkflow. A separate `jaleco_memory` credential can write only in its own schema. The agent and Chat Memory Manager share a Postgres Chat Memory node with key `jaleco:<sessionId>` and a six-interaction agent window. The context resolver reads only the six most recent human turns for identifier resolution. An explicit ID overrides history. Multiple IDs in the current turn, or in the latest relevant human turn, require clarification. The migration runs on both new and existing volumes.
 
@@ -28,9 +28,9 @@ T3 keeps the T2 reader credential on the lookup subworkflow. A separate `jaleco_
 | `evaluar_solicitud` | Given the retrieved order and policy, calculate the outcome using the calendar, cutoff date, and evidence fields. | Use deterministic code and set test dates outside the chat. The structured result determines the decision returned to the user. |
 | `radicar_caso` | Call through the write webhook with `sessionId`, `draftId`, and explicit boolean confirmation. | Reject case creation through free-form chat. Do not accept draft fields modified by the client. |
 
-In T3, the agent classifies the request and decides whether a follow-up refers to the historical candidate. An explicit current ID requires a tool call. n8n validates the single-key category object and uses `sin_clasificar` for invalid values. It builds the Spanish response and the evidence from the tool observation for the authorized ID. Intermediate steps stay internal. T4 will determine policy outcomes from structured source data. T5 will store immutable, expiring drafts and will use the draft ID as an idempotency key while enforcing session ownership.
+In T3, the agent classifies the request and decides whether a follow-up refers to the historical candidate. An explicit current ID requires a tool call. n8n validates the single-key category object and uses `sin_clasificar` for invalid values. It builds the Spanish response and the evidence from the tool observation for the authorized ID. Intermediate steps stay internal. T4 determines policy outcomes from structured source data. T5 will store immutable, expiring drafts and will use the draft ID as an idempotency key while enforcing session ownership.
 
-The OpenRouter node is the single place to set the model and its generation parameters. T3 pins Nemotron with temperature 0, a 1,024-token output limit, an 18-second provider timeout, and zero automatic retries. The agent runs up to three iterations. Compare a future model with the same contract tests and fresh sessions.
+For a follow-up about the same claim, the agent retains the previous valid category and calls the order lookup again. The prompt distinguishes that follow-up from a new claim or an isolated question. The OpenRouter node is the single place to set the model and its generation parameters. T3 pins Nemotron with temperature 0, a 1,024-token output limit, an 18-second provider timeout, and zero automatic retries. The agent runs up to three iterations. Compare a future model with the same contract tests and fresh sessions.
 
 ## HTTP contract
 
@@ -41,14 +41,14 @@ Both endpoints accept `Content-Type: application/json`. `sessionId` is a UUID th
 `POST /webhook/jaleco-chat`
 
 ```json
-{"sessionId":"9e765fc1-5868-4413-a916-6dc01cda975a","chatInput":"Mi pedido JS-104 llegó incompleto"}
+{"sessionId":"9e765fc1-5868-4413-a916-6dc01cda975a","chatInput":"¿Cuándo recibí el pedido JS-104?"}
 ```
 
 `chatInput` accepts 1–2000 characters after trimming whitespace. A successful request returns HTTP `200` with the following body.
 
 ```json
 {
-  "output": "El pedido JS-104 corresponde a Kit de bandas elásticas y se entregó el 2026-11-17. Identifiqué el motivo como pedido incompleto.",
+  "output": "El pedido JS-104 corresponde a Kit de bandas elásticas y se entregó el 2026-11-17.",
   "evidence": [{
     "source": "pedidos",
     "recordId": "JS-104",
@@ -63,26 +63,22 @@ Both endpoints accept `Content-Type: application/json`. `sessionId` is a UUID th
     }
   }],
   "draft": null,
-  "classification": {"category": "pedido_incompleto"}
+  "classification": {"category": "sin_clasificar"},
+  "assessment": null
 }
 ```
 
 Each item in `evidence` includes `source` and `recordId` and may include the fields used under `data`. When a draft is available, `draft` contains `draftId`, `orderId`, `category`, and `decision`. Expected outcomes are `elegible_preliminar`, `fuera_de_plazo_preliminar`, `evidencia_pendiente`, and `revision_humana`.
 
-Successful T3 responses include `classification.category` with one of the five values in the SPEC. A turn without an unambiguous reference receives a clarification with `evidence: []`. An unknown ID receives a correction prompt with the same shape. `draft` is always `null` in T3.
+Successful responses include `classification.category` with one of the five values in the SPEC. A turn without an unambiguous reference receives a clarification with `evidence: []`. An unknown ID receives a correction prompt with the same shape. `draft` is always `null` through T4.
 
-### Dictamen del motor de reglas (T4)
+### Rule assessment (T4)
 
-El dictamen es el resultado preliminar del motor de reglas. Lo calcula código determinista en n8n después del agente, con el pedido validado, la política vigente y el calendario de festivos. El modelo no lo calcula, no lo ve y no puede cambiarlo: lo único suyo que entra al cálculo es `classification.category` ya validada. El motor no es una tool del agente, así que no depende de que el modelo decida llamarlo y no gasta otra petición a OpenRouter por turno. `consultar_politica` y `evaluar_solicitud` (tabla de operaciones) son pasos internos del workflow.
+After validating the category and the grounded order, n8n queries PostgreSQL for policies effective on the delivery date and holiday rows after delivery. The rule node selects the most recent applicable version and computes the preliminary result. Only the validated category comes from the model.
 
-La respuesta de `POST /webhook/jaleco-chat` agrega el campo `assessment`. Los campos actuales se mantienen.
+Successful chat responses include `assessment`, which is `null` unless the category is known and the order was verified. `draft` remains `null` in T4. Evidence lists the order first, followed by the policy used (`politicas`, record ID `<policyId>@<version>`) and the holidays that shifted the deadline (`festivos`, record ID equal to the ISO date). A failed policy or calendar read returns `503 DATA_SOURCE_UNAVAILABLE`.
 
-- `assessment` es un objeto cuando la categoría es una de las cuatro y el pedido se encontró. En cualquier otro caso es `null`.
-- `evidence` conserva el pedido como primer elemento. Después agrega la política usada (`source: "politicas"`, `recordId: "<policyId>@<version>"`) y cada festivo que movió el plazo (`source: "festivos"`, `recordId: "<fecha>"`).
-- `draft` sigue en `null` en T4. En T5, el borrador guarda una copia inmutable de `assessment` y `draft.decision` es `assessment.decision`. La radicación usa esa copia y no recalcula.
-- `output` lo arma código a partir de `assessment`: resultado, regla con su versión y fecha límite.
-
-Ejemplo: retracto de JS-101 evaluado el 2026-11-23.
+For example, JS-101 evaluated on 2026-11-23 returns this response.
 
 ```json
 {
@@ -114,86 +110,53 @@ Ejemplo: retracto de JS-101 evaluado el 2026-11-23.
 }
 ```
 
-| Campo de `assessment` | Tipo | Significado |
-| --- | --- | --- |
-| `decision` | texto | `elegible_preliminar`, `fuera_de_plazo_preliminar`, `evidencia_pendiente` o `revision_humana`. |
-| `reasonCode` | texto | Motivo del resultado. Valores en la tabla de resultados. |
-| `category`, `orderId` | texto | Categoría validada y pedido evaluado. |
-| `policyId`, `policyVersion`, `policySource` | texto, entero, texto o `null` | Regla aplicada, su versión y la norma o política que cita (`rule.source`). |
-| `referenceDate` | fecha | Fecha de referencia: desde ella se cuenta el plazo. Sale de `rule.startField`; si la regla no lo define, de `deliveredOn`. |
-| `assessedOn` | fecha | Fecha de evaluación: hoy en America/Bogota, o la fecha fija de una prueba. |
-| `clock` | texto | `system` si la fecha salió del reloj del servidor; `fixed` si se fijó fuera del chat. |
-| `term` | objeto o `null` | Plazo de la regla, `{value, unit}`, con `unit` en `business_days`, `calendar_days` o `months`. |
-| `deadline` | fecha o `null` | Último día del plazo, inclusive. |
-| `holidaysApplied` | lista de fechas | Festivos entre semana que cayeron dentro de la ventana y corrieron el plazo. |
-| `missingEvidence` | lista | Soportes que exige la regla y faltan. En T4 solo existe `serial`. |
+| Field | Meaning |
+| --- | --- |
+| `decision`, `reasonCode` | Preliminary outcome and machine-readable explanation. |
+| `category`, `orderId` | Validated category and order. |
+| `policyId`, `policyVersion`, `policySource` | Policy identifier, positive integer version and optional citation. Missing policy fields are `null`. |
+| `referenceDate`, `assessedOn`, `clock` | ISO civil dates. The reference date comes from `rule.startField` or `deliveredOn`. It is `null` if unavailable. `clock` is `system` for the Bogota server date and `fixed` for unit tests. |
+| `term`, `deadline` | `{value, unit}` and the inclusive ISO deadline. Supported units are `business_days`, `calendar_days` and `months`. Both fields are `null` for human review. |
+| `holidaysApplied`, `missingEvidence` | Arrays. Holidays appear when they shift a business-day deadline. `serial` is the only evidence requirement in T4 and appears only for `evidencia_pendiente`. |
 
-Las fechas van en formato `YYYY-MM-DD`. Las pruebas verifican estas invariantes:
+#### Evaluation
 
-- `term` y `deadline` tienen valor solo cuando `decision` es `elegible_preliminar`, `fuera_de_plazo_preliminar` o `evidencia_pendiente`.
-- `missingEvidence` tiene elementos solo cuando `decision` es `evidencia_pendiente`.
-- `holidaysApplied` tiene fechas solo cuando `term.unit` es `business_days`.
-- `policyId`, `policyVersion` y `referenceDate` son `null` solo con `sin_politica_vigente`. `referenceDate` también puede ser `null` con `datos_incompletos`.
+- Start the business-day count on the day after the reference date. Skip Saturdays, Sundays and dates in `jaleco.festivos`. The verified calendar covers 2026-11-01 through 2026-12-31 inclusive. Refer the claim to human review if the count needs a date outside that coverage.
+- For calendar days, add civil days. For warranty months, keep the day of the month where possible and otherwise use the last day of the destination month. A request on its deadline is on time.
+- Arithmetic uses UTC civil days. The runtime obtains the evaluation date in `America/Bogota`. Only the pure function takes a fixed date for tests. Client input and model output cannot override the date.
+- Saturday exclusion and the serial requirement are prototype policy assumptions. The seeded cases are synthetic and all results are preliminary.
 
-#### Cálculo
-
-1. Política: la de la categoría con el mayor `effective_from` que sea menor o igual al `deliveredOn` del pedido, es decir, la versión vigente cuando el cliente recibió el producto.
-2. Días hábiles: lunes a viernes que no estén en `jaleco.festivos`. El conteo empieza el día siguiente a `referenceDate` y `deadline` es el día hábil número N.
-3. Días calendario: `deadline` es `referenceDate` más N días.
-4. Garantía (`order_warranty`): `deadline` es `referenceDate` más `warrantyMonths` meses. Si ese día no existe en el mes de llegada, se usa el último día de ese mes.
-5. Los plazos son inclusivos: la solicitud está en plazo si `assessedOn` es menor o igual a `deadline`.
-6. `assessedOn` nunca viene del cliente ni del modelo. En producción es hoy en America/Bogota (`clock: "system"`). Las pruebas pasan la fecha a la función de evaluación (`clock: "fixed"`).
-7. Gana la primera condición que se cumpla, en el orden de esta tabla.
-
-| Orden | `reasonCode` | `decision` | Cuándo |
+| Order | `reasonCode` | `decision` | Condition |
 | --- | --- | --- | --- |
-| 1 | `sin_politica_vigente` | `revision_humana` | No hay una versión de la política vigente en la fecha de entrega. |
-| 2 | `datos_incompletos` | `revision_humana` | La regla tiene un `mode` desconocido o falta un dato que exige: fecha de inicio, ventana o meses de garantía. |
-| 3 | `fecha_inconsistente` | `revision_humana` | `assessedOn` es anterior a `referenceDate`. |
-| 4 | `politica_revision_humana` | `revision_humana` | La regla es `human_review`, como en pedido incompleto. |
-| 5 | `canal_no_aplica` | `revision_humana` | La regla exige otro canal, como el retracto de una compra en tienda. |
-| 6 | `plazo_vencido` | `fuera_de_plazo_preliminar` | `assessedOn` es posterior a `deadline`. |
-| 7 | `soporte_faltante` | `evidencia_pendiente` | En plazo, pero la regla exige un soporte (`serialField` en `true`). |
-| 8 | `dentro_de_plazo` | `elegible_preliminar` | En plazo y sin soportes faltantes. |
+| 1 | `sin_politica_vigente` | `revision_humana` | No category policy is effective on delivery. |
+| 2 | `datos_incompletos` | `revision_humana` | A mode or required input is invalid, or the deadline calculation lacks calendar coverage. |
+| 3 | `fecha_inconsistente` | `revision_humana` | Assessment precedes the reference date. |
+| 4 | `politica_revision_humana` | `revision_humana` | The policy routes the request to support. |
+| 5 | `canal_no_aplica` | `revision_humana` | The deadline policy requires a different sales channel. |
+| 6 | `plazo_vencido` | `fuera_de_plazo_preliminar` | Assessment falls after the deadline. |
+| 7 | `soporte_faltante` | `evidencia_pendiente` | The request is on time and requires a serial number. |
+| 8 | `dentro_de_plazo` | `elegible_preliminar` | The request is on time and has no pending evidence. |
 
-El sistema no extrae el serial del mensaje, así que un pedido con `requiresSerial: true` en plazo siempre queda en `evidencia_pendiente` y soporte pide el serial. Ningún resultado rechaza un caso: lo que no es elegible pasa a soporte.
+Invalid rule inputs are checked before comparing dates. Missing calendar coverage is detected during deadline calculation, after the channel and human-review checks.
 
-#### Casos de referencia
+#### Reference cases
 
-La pista C calculó estos resultados a mano y con un script independiente del motor. La prueba de T4 debe reproducirlos con la fecha fija de cada fila, los pedidos y políticas del seed y un calendario con 2026-11-02, 2026-11-16, 2026-12-08 y 2026-12-25. JS-900 (online, entregado el 2025-12-20) y JS-901 (online, entregado el 2026-08-31, 6 meses de garantía, sin serial) son pedidos sintéticos que solo existen en la prueba.
+The independent oracle in `eval/oraculo_t4.py` supplies the expected results. JS-900 and JS-901 are test fixtures. Streamlit displays the server assessment and raw response. T5 will copy the assessment into the immutable draft and reuse its decision at filing.
 
-| ID | Caso | Categoría · pedido · `assessedOn` | Resultado esperado |
+| ID | Category and order | Evaluation date | Expected result |
 | --- | --- | --- | --- |
-| R1 | Retracto el último día, con festivo | `retracto` · JS-101 · 2026-11-23 | `elegible_preliminar` · `deadline` 2026-11-23 · festivo 2026-11-16 |
-| R2 | Retracto un día tarde | `retracto` · JS-101 · 2026-11-24 | `fuera_de_plazo_preliminar` · `deadline` 2026-11-23 |
-| R3 | Fin de semana sin festivo | `retracto` · JS-104 · 2026-11-24 | `elegible_preliminar` · `deadline` 2026-11-24 |
-| R4 | Retracto de compra en tienda | `retracto` · JS-103 · 2026-11-18 | `revision_humana` · `canal_no_aplica` |
-| R5 | Cambio de talla vencido | `cambio_talla` · JS-103 · 2026-12-15 | `fuera_de_plazo_preliminar` · `deadline` 2026-12-14 |
-| R6 | El mismo pedido y fecha como defecto | `defecto` · JS-103 · 2026-12-15 | `elegible_preliminar` · `deadline` 2027-05-14 |
-| R7 | Defecto con serial | `defecto` · JS-102 · 2026-11-28 | `evidencia_pendiente` · `deadline` 2027-11-12 · falta `serial` |
-| R8 | Pedido incompleto | `pedido_incompleto` · JS-104 · 2026-11-28 | `revision_humana` · `politica_revision_humana` |
-| R9 | Evaluación antes de la entrega | `retracto` · JS-104 · 2026-11-16 | `revision_humana` · `fecha_inconsistente` |
-| R10 | Sin política vigente | `retracto` · JS-900 · 2025-12-22 | `revision_humana` · `sin_politica_vigente` |
-| R11 | Garantía que vence a fin de mes | `defecto` · JS-901 · 2027-02-28 | `elegible_preliminar` · `deadline` 2027-02-28 |
-| R12 | Cambio de talla el último día, domingo | `cambio_talla` · JS-101 · 2026-12-13 | `elegible_preliminar` · `deadline` 2026-12-13 |
-
-Sin el festivo del 16 de noviembre, el plazo de R1 vencería el 2026-11-20. Con el reloj del sistema, una demo el 2 de diciembre muestra los cuatro resultados con el seed: retracto de JS-101 fuera de plazo con el festivo visible, cambio de talla de JS-103 elegible hasta el 2026-12-14, defecto de JS-102 con evidencia pendiente e incompleto de JS-104 en revisión humana. Un retracto elegible en vivo exige un pedido entregado en los cinco días hábiles anteriores a la demo, o fijar la fecha en el servidor. n8n 2.x bloquea `$env` en los nodos Code por defecto (`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`), así que esa opción exige cambiar esa variable o leer la fecha desde PostgreSQL.
-
-#### Implementación y datos
-
-- Después de validar la categoría y el pedido, un nodo PostgreSQL con `jaleco_reader` lee con una consulta parametrizada la política vigente y los festivos posteriores a la entrega. Luego un nodo Code evalúa. Si la lectura falla, la respuesta es `503 DATA_SOURCE_UNAVAILABLE`. No hace falta ningún nodo fuera de los ya justificados.
-- La evaluación es una función pura que recibe `{category, order, policy, holidays, assessedOn}`. Así las pruebas la llaman con fecha fija, como `t3-contract.test.cjs` ya ejecuta los nodos Code.
-- Las fechas se calculan como días civiles en UTC (`Date.UTC`, `getUTCDay()`), sin usar la zona del proceso. Con `TZ=America/Bogota`, `new Date('2026-11-13').getDay()` devuelve jueves; con el proceso en UTC, `new Date()` cae en el día siguiente entre las 7 p. m. y la medianoche. Solo "hoy" se toma en America/Bogota, de forma explícita, por ejemplo con `Intl.DateTimeFormat('en-CA', {timeZone: 'America/Bogota'})`.
-- `jaleco.festivos` debe incluir 2026-11-02, 2026-12-08 y 2026-12-25, además del 2026-11-16. El calendario de prueba cubre noviembre y diciembre de 2026; fuera de ese rango no está verificado.
-- `GARANTIA_JALECO` e `INCOMPLETO_JALECO` no traen `source`. Se propone "Ley 1480 de 2011, artículos 7 a 11" y "Política comercial ficticia de Jaleco" para que el dictamen cite su base.
-- Supuesto de diseño: los sábados no son hábiles. Las fuentes consultadas hablan de los cinco días hábiles siguientes a la entrega, pero no precisan los sábados. Es una regla de la política, no una interpretación legal, y los casos dudosos van a revisión humana.
-- CA-04 decía "Tests can fix the reference time", que se confunde con la fecha de referencia (inicio del conteo). Se cambió por "Tests can fix the assessment date".
-
-#### Impacto por pista
-
-- A (n8n): lectura de política y festivos, nodo de evaluación, `output` desde `assessment`, los datos de arriba y una prueba de T4 con R1–R12. En `t3-contract.test.cjs`, la aserción sobre `evidence` debe filtrar `source === "pedidos"`, porque ahora también llegan la política y los festivos.
-- B (Streamlit): mostrar `assessment` (resultado, regla y versión, fechas, festivos y soportes faltantes) sin recalcular nada. `DECISIONS` ya tiene los textos. Mientras tanto, el ejemplo de arriba sirve como respuesta simulada.
-- C (evaluación): R1–R12 son el oráculo de CA-04. El corpus de CA-01 mide solo `classification.category` y no depende del dictamen.
+| R1 | Withdrawal, JS-101 | 2026-11-23 | On time, deadline 2026-11-23 with the 2026-11-16 holiday. |
+| R2 | Withdrawal, JS-101 | 2026-11-24 | Late, deadline 2026-11-23. |
+| R3 | Withdrawal, JS-104 | 2026-11-24 | On time, deadline 2026-11-24 after a weekend. |
+| R4 | Withdrawal, JS-103 | 2026-11-18 | Human review, in-store purchase. |
+| R5 | Size exchange, JS-103 | 2026-12-15 | Late, deadline 2026-12-14. |
+| R6 | Defect, JS-103 | 2026-12-15 | On time, warranty deadline 2027-05-14. |
+| R7 | Defect, JS-102 | 2026-11-28 | Serial pending, deadline 2027-11-12. |
+| R8 | Incomplete order, JS-104 | 2026-11-28 | Human review under store policy. |
+| R9 | Withdrawal, JS-104 | 2026-11-16 | Human review, assessment precedes delivery. |
+| R10 | Withdrawal, JS-900 | 2025-12-22 | Human review, no effective policy. |
+| R11 | Defect, JS-901 | 2027-02-28 | On time after month-end adjustment. |
+| R12 | Size exchange, JS-101 | 2026-12-13 | On time on the Sunday deadline. |
 
 ### Case filing
 

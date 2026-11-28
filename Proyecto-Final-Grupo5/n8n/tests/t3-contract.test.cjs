@@ -77,6 +77,18 @@ test('lookup parameters come from context and exports contain no credential bind
 });
 
 const webhookUrl = process.env.JALECO_T3_URL;
+test('both published webhooks reject absent and incorrect authentication', { skip: !webhookUrl }, async () => {
+  for (const path of ['jaleco-chat', 'jaleco-radicar']) {
+    for (const key of [null, randomUUID()]) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (key !== null) headers['X-Jaleco-Key'] = key;
+      const response = await fetch(new URL(path, webhookUrl), {
+        method: 'POST', headers, body: '{}',
+      });
+      assert.equal(response.status, 403, path);
+    }
+  }
+});
 test('the published webhook classifies Spanish claims and isolates conversation context', {
   skip: !webhookUrl, timeout: 240_000,
 }, async () => {
@@ -98,13 +110,25 @@ test('the published webhook classifies Spanish claims and isolates conversation 
     const response = await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Jaleco-Key': process.env.N8N_WEBHOOK_KEY },
-      body: JSON.stringify({ sessionId, chatInput }),
+      body: JSON.stringify({ sessionId, chatInput, assessedOn: '1900-01-01', clock: 'fixed' }),
       signal: AbortSignal.timeout(90_000),
     });
     assert.equal(response.status, 200, chatInput);
     const body = await response.json();
     assert.deepEqual(body.classification, { category }, chatInput);
     assert.equal(body.draft, null, chatInput);
-    assert.deepEqual(body.evidence.map(item => item.recordId), recordId ? [recordId] : [], chatInput);
+    const pedidos = body.evidence.filter(item => item.source === 'pedidos').map(item => item.recordId);
+    assert.deepEqual(pedidos, recordId ? [recordId] : [], chatInput);
+    assert.equal(body.assessment === null, !recordId || category === 'sin_clasificar', chatInput);
+    if (body.assessment) {
+      assert.equal(body.assessment.clock, 'system', chatInput);
+      assert.notEqual(body.assessment.assessedOn, '1900-01-01', chatInput);
+      assert.equal(body.assessment.orderId, recordId, chatInput);
+    }
+    if (recordId === 'JS-101') {
+      assert.equal(body.assessment.deadline, '2026-11-23', chatInput);
+      assert.deepEqual(body.assessment.holidaysApplied, ['2026-11-16'], chatInput);
+      assert.deepEqual(body.evidence.map(item => item.source), ['pedidos', 'politicas', 'festivos'], chatInput);
+    }
   }
 });

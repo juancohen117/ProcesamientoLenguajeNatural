@@ -26,9 +26,9 @@ POLITICAS = [
     {"policyId": "CAMBIO_JALECO", "version": 1, "category": "cambio_talla", "effectiveFrom": "2026-01-01",
      "rule": {"mode": "deadline", "startField": "deliveredOn", "window": {"value": 30, "unit": "calendar_days"}, "source": "Política comercial ficticia de Jaleco"}},
     {"policyId": "GARANTIA_JALECO", "version": 1, "category": "defecto", "effectiveFrom": "2026-01-01",
-     "rule": {"mode": "order_warranty", "startField": "deliveredOn", "warrantyField": "warrantyMonths", "serialField": "requiresSerial"}},
+     "rule": {"mode": "order_warranty", "startField": "deliveredOn", "warrantyField": "warrantyMonths", "serialField": "requiresSerial", "source": "Ley 1480 de 2011, artículos 7 a 11"}},
     {"policyId": "INCOMPLETO_JALECO", "version": 1, "category": "pedido_incompleto", "effectiveFrom": "2026-01-01",
-     "rule": {"mode": "human_review"}},
+     "rule": {"mode": "human_review", "source": "Política comercial ficticia de Jaleco"}},
 ]
 FESTIVOS = {"2026-11-02", "2026-11-16", "2026-12-08", "2026-12-25"}
 

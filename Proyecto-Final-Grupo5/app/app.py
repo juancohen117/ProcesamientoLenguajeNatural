@@ -100,24 +100,147 @@ def show_message(message):
                     st.code(str(raw), language=None)
 
 
+
 def receipt_pdf(case):
+    # Crear el documento y configurar sus márgenes.
     pdf = FPDF()
+    pdf.set_margins(18, 18, 18)
+    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.set_title("Constancia de radicación - Jaleco Sports")
     pdf.add_page()
-    pdf.set_font("Helvetica", style="B", size=16)
-    pdf.multi_cell(0, 10, "Constancia de radicación · Jaleco Sports", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
-    pdf.set_font("Helvetica", size=11)
+
+    # Encabezado corporativo de Jaleco Sports.
+    pdf.set_fill_color(21, 58, 46)
+    pdf.rect(0, 0, pdf.w, 42, style="F")
+
+    pdf.set_xy(18, 10)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "BI", 23)
+
+    pdf.cell(
+        0, 12, "JALECO SPORTS",
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    pdf.set_font("Helvetica", "", 11)
+    pdf.cell(
+        0, 7, "SERVICIO DE POSTVENTA",
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    # Título principal del documento.
+    pdf.set_y(52)
+    pdf.set_text_color(21, 58, 46)
+    pdf.set_font("Helvetica", "B", 19)
+
+    pdf.multi_cell(
+        0, 10, "Constancia de radicación",
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    pdf.ln(3)
+
+    # Indicador de registro exitoso.
+    pdf.set_fill_color(230, 242, 235)
+    pdf.set_font("Helvetica", "B", 11)
+
+    pdf.cell(
+        0, 11, "  SOLICITUD REGISTRADA",
+        fill=True,
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    pdf.ln(7)
+
+    # Datos originales recibidos desde n8n.
+    # No se modifica ni se recalcula ningún dato.
     values = (
         ("Radicado", case["caseId"]),
         ("Pedido", case["orderId"]),
-        ("Motivo", CATEGORIES.get(case["category"], case["category"])),
-        ("Fecha", case["createdAt"]),
-        ("Resultado", DECISIONS.get(case["decision"], case["decision"])),
+        (
+            "Motivo",
+            CATEGORIES.get(
+                case["category"], case["category"]
+            )
+        ),
+        ("Fecha de radicación (UTC)", case["createdAt"]),
+        (
+            "Resultado",
+            DECISIONS.get(
+                case["decision"], case["decision"]
+            )
+        ),
     )
+
+    # Escribir cada campo con su etiqueta y valor.
     for label, value in values:
-        line = f"{label}   {value}".encode("latin-1", errors="replace").decode("latin-1")
-        pdf.multi_cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
+
+        pdf.set_text_color(90, 103, 98)
+        pdf.set_font("Helvetica", "", 10)
+
+        pdf.cell(
+            0, 6, label,
+            new_x="LMARGIN",
+            new_y="NEXT"
+        )
+
+        pdf.set_text_color(20, 40, 32)
+        pdf.set_font("Helvetica", "B", 12)
+
+        text = str(value).encode(
+            "latin-1", errors="replace"
+        ).decode("latin-1")
+
+        pdf.multi_cell(
+            0, 8, text,
+            new_x="LMARGIN",
+            new_y="NEXT"
+        )
+
+        pdf.ln(3)
+
+    # Línea divisoria antes de las observaciones.
+    pdf.set_draw_color(190, 208, 198)
+
+    pdf.line(
+        18, pdf.get_y(),
+        pdf.w - 18, pdf.get_y()
+    )
+
+    pdf.ln(5)
+
+    # Aclaración sobre el alcance de la constancia.
+    pdf.set_text_color(80, 92, 86)
+    pdf.set_font("Helvetica", "", 10)
+
+    pdf.multi_cell(
+        0, 6,
+        "Esta constancia acredita el registro de la solicitud. "
+        "No constituye una aprobación definitiva de cambio, "
+        "garantía, devolución o reembolso.",
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    pdf.ln(5)
+
+    # Identificación del proyecto académico.
+    pdf.set_font("Helvetica", "I", 9)
+
+    pdf.cell(
+        0, 6,
+        "Jaleco Sports - Proyecto académico - UNAL Manizales",
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    # Devolver el PDF en formato binario descargable.
     return bytes(pdf.output())
+
 
 
 st.set_page_config(page_title="Postventa · Jaleco Sports", page_icon="🧾")

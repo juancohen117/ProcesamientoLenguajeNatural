@@ -103,7 +103,6 @@ def show_message(message):
                     st.code(str(raw), language=None)
 
 
-<<<<<<< HEAD
 def format_filing_date(created_at):
     """Show the stored UTC timestamp in Colombian time; keep the raw value if it cannot be parsed."""
     try:
@@ -114,8 +113,6 @@ def format_filing_date(created_at):
         return str(created_at)
     return f"{moment.astimezone(BOGOTA):%Y-%m-%d %H:%M:%S} (hora de Colombia, UTC-5)"
 
-=======
->>>>>>> origin/dashboard/ajustes-streamlit
 
 def receipt_pdf(case):
     # Crear el documento y configurar sus márgenes.
@@ -173,29 +170,23 @@ def receipt_pdf(case):
     pdf.ln(7)
 
     # Datos originales recibidos desde n8n.
-    # No se modifica ni se recalcula ningún dato.
+    # No se recalcula ningún dato: la fecha solo se muestra en hora de Colombia.
     values = (
         ("Radicado", case["caseId"]),
         ("Pedido", case["orderId"]),
-<<<<<<< HEAD
-        ("Motivo", CATEGORIES.get(case["category"], case["category"])),
-        ("Fecha", format_filing_date(case["createdAt"])),
-        ("Resultado", DECISIONS.get(case["decision"], case["decision"])),
-=======
         (
             "Motivo",
             CATEGORIES.get(
                 case["category"], case["category"]
             )
         ),
-        ("Fecha de radicación (UTC)", case["createdAt"]),
+        ("Fecha de radicación", format_filing_date(case["createdAt"])),
         (
             "Resultado",
             DECISIONS.get(
                 case["decision"], case["decision"]
             )
         ),
->>>>>>> origin/dashboard/ajustes-streamlit
     )
 
     # Escribir cada campo con su etiqueta y valor.

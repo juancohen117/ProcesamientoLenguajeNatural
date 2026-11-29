@@ -106,7 +106,7 @@ El nodo **Evaluar solicitud** implementa el contrato de `PLAN.md`. Las pruebas l
 node --test n8n/tests/t3-contract.test.cjs n8n/tests/t4-reglas.test.cjs
 ```
 
-Para capturar el recorrido de n8n, use una clave de webhook desechable y `JALECO_SAVE_SUCCESS=all` en el archivo privado. Recree n8n antes de la prueba. Conserve el JSON público y la evidencia saneada de los nodos de lectura y evaluación. Luego quite esa variable, sustituya la clave en la credencial Header Auth y en la configuración de Streamlit, y recree los servicios.
+Para capturar el recorrido de n8n, use una clave de webhook desechable y `JALECO_SAVE_SUCCESS=all` en el archivo privado. Agregue `JALECO_SAVE_ERROR=all` para guardar también las ejecuciones que fallen. Las respuestas 503 que el workflow maneja (agente, memoria, políticas o persistencia) no hacen fallar la ejecución, así que quedan guardadas con `JALECO_SAVE_SUCCESS=all`. Recree n8n antes de la prueba. Conserve el JSON público y la evidencia saneada de los nodos de lectura y evaluación. Luego quite esas variables, sustituya la clave en la credencial Header Auth y en la configuración de Streamlit, y recree los servicios.
 
 ## Verificar T5
 
@@ -146,6 +146,8 @@ Para reanudar, conserve la carpeta de salida, el commit, el modelo, el prompt y 
 ## Demostración prevista
 
 Describir un reclamo, completar el pedido en un segundo turno y comprobar que una sesión nueva requiere identificarlo de nuevo. Mostrar la evidencia del pedido y la evaluación del plazo, intentar radicar sin marcar la casilla y confirmar. Verificar el registro y descargar su constancia.
+
+Antes del ensayo y de la demo, active `JALECO_SAVE_SUCCESS=all` y `JALECO_SAVE_ERROR=all` con una clave de webhook desechable y recree los servicios. Así **Executions** muestra la consulta del pedido y la evaluación de cada turno. Al terminar, quite ambas variables y cambie la clave como se indica en "Verificar T4".
 
 El [material de las Clases 10 y 11](https://github.com/UN-GCPDS/ProcesamientoLenguajeNatural) explica el patrón de referencia. Las [evidencias T0](evidencias/) corresponden al arranque del entorno del curso. La [presentación inicial](Presentacion.pdf) distingue ese avance de la evaluación pendiente.
 

@@ -31,9 +31,16 @@ POLITICAS = [
      "rule": {"mode": "human_review", "source": "Política comercial ficticia de Jaleco"}},
 ]
 FESTIVOS = {"2026-11-02", "2026-11-16", "2026-12-08", "2026-12-25"}
+# Calendario verificado (PLAN.md, T4). Si el conteo en días hábiles pasa por una fecha fuera
+# de este rango, no se sabe si es festivo: el dictamen va a revisión humana (CA-04).
+COBERTURA = (date(2026, 11, 1), date(2026, 12, 31))
 
 D = date.fromisoformat
 iso = lambda d: d.isoformat() if d else None
+
+
+class SinCobertura(Exception):
+    """El conteo en días hábiles necesitó una fecha fuera del calendario verificado."""
 
 
 def add_months(d, n):
@@ -42,10 +49,12 @@ def add_months(d, n):
     return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
 
 
-def nth_business_day(start, n, holidays):
+def nth_business_day(start, n, holidays, cobertura=COBERTURA):
     d, count, applied = start, 0, []
     while count < n:
         d += timedelta(days=1)
+        if cobertura and not cobertura[0] <= d <= cobertura[1]:
+            raise SinCobertura(d.isoformat())
         if d.weekday() >= 5:
             continue
         if d.isoformat() in holidays:
@@ -55,7 +64,7 @@ def nth_business_day(start, n, holidays):
     return d, applied
 
 
-def evaluar(category, order, assessed_on, policies=POLITICAS, holidays=FESTIVOS):
+def evaluar(category, order, assessed_on, policies=POLITICAS, holidays=FESTIVOS, cobertura=COBERTURA):
     out = {"decision": None, "reasonCode": None, "category": category, "orderId": order["orderId"],
            "policyId": None, "policyVersion": None, "policySource": None,
            "referenceDate": None, "assessedOn": assessed_on, "clock": "fixed",
@@ -110,7 +119,10 @@ def evaluar(category, order, assessed_on, policies=POLITICAS, holidays=FESTIVOS)
     if mode == "deadline":
         out["term"] = {"value": w["value"], "unit": w["unit"]}
         if w["unit"] == "business_days":
-            dl, applied = nth_business_day(ref, w["value"], holidays)
+            try:
+                dl, applied = nth_business_day(ref, w["value"], holidays, cobertura)
+            except SinCobertura:
+                return fin("revision_humana", "datos_incompletos")
             out["holidaysApplied"] = applied
         else:
             dl = ref + timedelta(days=w["value"])

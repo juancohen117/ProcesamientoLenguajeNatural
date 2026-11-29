@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -25,6 +26,8 @@ DECISIONS = {
     "evidencia_pendiente": "Evidencia pendiente",
     "revision_humana": "Revisión humana",
 }
+# Colombia no tiene horario de verano: America/Bogota es UTC-5 todo el año.
+BOGOTA = timezone(timedelta(hours=-5))
 
 
 def post_to_n8n(path, body, success_codes):
@@ -100,6 +103,17 @@ def show_message(message):
                     st.code(str(raw), language=None)
 
 
+def format_filing_date(created_at):
+    """Show the stored UTC timestamp in Colombian time; keep the raw value if it cannot be parsed."""
+    try:
+        moment = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+    except ValueError:
+        return str(created_at)
+    if moment.tzinfo is None:
+        return str(created_at)
+    return f"{moment.astimezone(BOGOTA):%Y-%m-%d %H:%M:%S} (hora de Colombia, UTC-5)"
+
+
 def receipt_pdf(case):
     pdf = FPDF()
     pdf.add_page()
@@ -111,7 +125,7 @@ def receipt_pdf(case):
         ("Radicado", case["caseId"]),
         ("Pedido", case["orderId"]),
         ("Motivo", CATEGORIES.get(case["category"], case["category"])),
-        ("Fecha", case["createdAt"]),
+        ("Fecha", format_filing_date(case["createdAt"])),
         ("Resultado", DECISIONS.get(case["decision"], case["decision"])),
     )
     for label, value in values:

@@ -134,14 +134,16 @@ Ejecute el corpus reservado después de verificar la suite completa y AppTest co
 ```sh
 commit="$(git rev-parse HEAD)"
 salida="$(mktemp -d "$PWD/evidencias/t6-ca01.XXXXXX")"
-python3 eval/evaluar_ca01.py \
-  --url http://127.0.0.1:35678/webhook/jaleco-chat \
-  --env-file "$HOME/.config/jaleco/t5-check/compose.env" \
-  --modelo google/gemini-3.1-flash-lite --commit "$commit" \
-  --salida "$salida"
+args=(--url http://127.0.0.1:35678/webhook/jaleco-chat
+      --env-file "$HOME/.config/jaleco/t5-check/compose.env"
+      --modelo google/gemini-3.1-flash-lite --commit "$commit"
+      --salida "$salida")
+python3 eval/evaluar_ca01.py "${args[@]}" --max 3
+# Revise la salud del servicio y el consumo antes de completar la corrida.
+python3 eval/evaluar_ca01.py "${args[@]}" --reanudar
 ```
 
-Para reanudar, conserve la carpeta de salida, el commit, el modelo, el prompt y el workflow publicado. Use `--reanudar` con esos mismos parámetros. Inicie una carpeta nueva si cambia la configuración evaluada.
+Para reanudar, conserve la carpeta de salida, el commit, el modelo, el prompt y el workflow publicado. El informe principal conserva el primer intento de cada ID y reporta las recuperaciones por separado. Inicie una carpeta nueva si cambia la configuración evaluada.
 
 ## Demostración prevista
 

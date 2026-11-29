@@ -6,11 +6,7 @@ respuestas crudas sin cabeceras de autenticación y calcula macro-F1 según el S
 
 Desde Proyecto-Final-Grupo5/:
   python3 eval/evaluar_ca01.py --simulado                   # prueba el script sin red ni cuota
-  python3 eval/evaluar_ca01.py --env-file .env --max 3      # humo con 3 mensajes reales
-  python3 eval/evaluar_ca01.py --env-file .env --commit "$(git rev-parse --short HEAD)" \\
-      --modelo nvidia/nemotron-3.5-super-vl:free            # corrida completa
-  python3 eval/evaluar_ca01.py --env-file .env --reanudar   # sigue donde quedó
-  python3 eval/evaluar_ca01.py --solo-metricas              # recalcula sin llamar al agente
+  Consulte eval/GUIA_CORPUS_CA01.md para la corrida con Gemini y la reanudación.
 
 Solo usa la biblioteca estándar. Nunca imprime ni guarda la clave del webhook.
 """
@@ -24,7 +20,9 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 from urllib import error, request
+from zoneinfo import ZoneInfo
 
 BASE = Path(__file__).resolve().parent.parent
 CLASES = ["cambio_talla", "defecto", "pedido_incompleto", "retracto"]
@@ -153,7 +151,10 @@ def ultimo_por_id(registros):
 
 
 def informe(filas, registros, args, ruta_jsonl):
-    por_id = ultimo_por_id(registros)
+    por_id = {}
+    for registro in registros:
+        por_id.setdefault(registro["id"], registro)
+    ultimos = ultimo_por_id(registros)
     cls = [f for f in filas if f["conjunto"] == "clasificable"]
     amb = [f for f in filas if f["conjunto"] == "ambiguo"]
     corridos_cls = [f for f in cls if f["id"] in por_id]
@@ -166,6 +167,7 @@ def informe(filas, registros, args, ruta_jsonl):
     _, _, macro_validos = tabla_metricas(validos)
     abstenciones = sum(1 for _, p in pares if p == SIN)
     errores = [f for f in filas if f["id"] in por_id and prediccion(por_id[f["id"]]) == ERROR]
+    recuperados = [f["id"] for f in errores if prediccion(ultimos[f["id"]]) != ERROR]
     preds_amb = [(f, prediccion(por_id[f["id"]])) for f in corridos_amb]
     derivados = sum(1 for _, p in preds_amb if p == SIN)
     latencias = [por_id[f["id"]].get("latenciaMs") for f in filas
@@ -185,14 +187,19 @@ def informe(filas, registros, args, ruta_jsonl):
     out.append("| Dato | Valor |")
     out.append("| --- | --- |")
     out.append("| Criterio | CA-01 de `SPEC.md` |")
-    out.append(f"| Fecha | {datetime.now(timezone.utc).astimezone().strftime('%Y-%m-%d %H:%M %z')} |")
+    report_date = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d %H:%M %z")
+    out.append(f"| Fecha del informe | {report_date} |")
     out.append(f"| Commit evaluado | {args.commit or 'sin registrar (usar --commit)'} |")
     out.append(f"| Modelo | {args.modelo or 'sin registrar (usar --modelo)'} |")
     out.append(f"| Endpoint | {'ninguno (simulado)' if args.simulado else args.url} |")
     out.append(f"| Entrada | `{Path(args.corpus).name}`: {len(cls)} clasificables y {len(amb)} ambiguos; una sesión nueva por mensaje |")
     out.append(f"| Respuestas crudas | `{ruta_jsonl.name}` (sin cabeceras de autenticación) |")
     if latencias:
-        out.append(f"| Latencia | mediana {sorted(latencias)[len(latencias) // 2] / 1000:.1f} s; máxima {max(latencias) / 1000:.1f} s |")
+        out.append(f"| Latencia de primer intento | mediana {median(latencias) / 1000:.1f} s; máxima {max(latencias) / 1000:.1f} s |")
+    out.append("")
+    out.append(f"El resultado principal usa el primer intento de cada ID. Recuperaciones posteriores: "
+               f"{len(recuperados)} de {len(errores)} errores iniciales"
+               + (f" ({', '.join(recuperados)})." if recuperados else "."))
     out.append("")
 
     out.append("## Resultado")

@@ -55,7 +55,7 @@ $$
 \text{macro-F1} = \frac{1}{4} \sum_{c \in C} F1_c, \qquad C = \{\texttt{cambio\_talla},\ \texttt{defecto},\ \texttt{pedido\_incompleto},\ \texttt{retracto}\}
 $$
 
-Una respuesta `sin_clasificar` o un error HTTP en un mensaje clasificable cuenta como $FN$ de su clase y como $FP$ de ninguna. El informe trae además el macro-F1 solo con respuestas válidas, para separar fallas del servicio de errores de clasificación. El cálculo del script se verificó con respuestas simuladas contra `sklearn.metrics.f1_score(..., labels=C, average="macro")`.
+El resultado principal usa el primer intento de cada ID. Una respuesta `sin_clasificar` o un error HTTP en un mensaje clasificable cuenta como $FN$ de su clase y como $FP$ de ninguna. El informe separa las recuperaciones posteriores y el macro-F1 de los primeros intentos con respuesta válida. El cálculo del script se verificó con respuestas simuladas contra `sklearn.metrics.f1_score(..., labels=C, average="macro")`.
 
 Para el conjunto ambiguo:
 
@@ -71,27 +71,28 @@ Todo se corre en **[terminal]**, desde `Proyecto-Final-Grupo5/`, con la pila arr
 # 1. Probar el script sin red ni cuota. Escribe en una carpeta temporal y no es evidencia.
 python3 eval/evaluar_ca01.py --simulado
 
-# 2. Humo con 3 mensajes reales (otro día u otra cuenta que la corrida completa).
-python3 eval/evaluar_ca01.py --env-file .env --max 3
+# 2. Fijar configuración y probar tres mensajes en la carpeta de la evaluación.
+salida="$(mktemp -d "$PWD/evidencias/t6-ca01.XXXXXX")"
+args=(--url http://127.0.0.1:35678/webhook/jaleco-chat
+      --env-file "$HOME/.config/jaleco/t5-check/compose.env"
+      --commit "$(git rev-parse HEAD)" --modelo google/gemini-3.1-flash-lite
+      --salida "$salida")
+python3 eval/evaluar_ca01.py "${args[@]}" --max 3
 
-# 3. Corrida completa: congela el commit y el modelo evaluados.
-python3 eval/evaluar_ca01.py --env-file .env --sobrescribir \
-  --commit "$(git rev-parse --short HEAD)" --modelo nvidia/nemotron-3.5-super-vl:free
+# 3. Revisar salud y consumo, luego reutilizar las respuestas válidas.
+python3 eval/evaluar_ca01.py "${args[@]}" --reanudar
 
-# 4. Si se corta por cuota, sigue después sin repetir lo que ya respondió bien.
-python3 eval/evaluar_ca01.py --env-file .env --reanudar
-
-# 5. Recalcular el informe sin llamar al agente.
-python3 eval/evaluar_ca01.py --solo-metricas
+# 4. Recalcular el informe sin llamar al agente.
+python3 eval/evaluar_ca01.py "${args[@]}" --solo-metricas
 ```
 
 El script se detiene ante un `403` (clave ausente o distinta de la credencial Header Auth), un `404` (workflow sin publicar, ruta distinta o URL `/webhook-test/`) o tres `AGENT_UNAVAILABLE` seguidos (posible cuota agotada). Nunca imprime ni guarda la clave y no borra una corrida anterior sin `--sobrescribir`.
 
-**Cuota.** Los 40 mensajes gastan unas 40 peticiones si el modelo no llama la herramienta, y el límite es 50 al día por cuenta sin créditos; los fallos también cuentan. Conviene hacer el humo y la corrida completa en días o cuentas distintas.
+**Consumo.** La evaluación envía 40 turnos. Un turno que usa una herramienta puede requerir varias llamadas al proveedor. Revise el consumo tras los tres primeros casos y reanude con el mismo workflow y carpeta.
 
 ## Limitaciones para el informe
 
 - Con 8 mensajes por clase, cada error mueve el recall de su clase en $1/8 = 0.125$.
 - Los mensajes los redactó el equipo con ayuda de Claude, no clientes reales.
 - Sin número de pedido, no se mide si ver los datos del pedido cambia la clasificación.
-- Es una sola corrida a temperatura 0; el proveedor gratuito puede variar entre corridas.
+- Es una sola corrida a temperatura 0; la latencia y la disponibilidad del proveedor pueden variar.

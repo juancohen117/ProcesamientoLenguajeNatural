@@ -1,12 +1,12 @@
 caso,proceso,segundos,pedido,motivo,regla,fecha_limite,resultado,soporte_pendiente,radicado,notas
 M1,manual,27,JS-101,retracto,RETRACTO_CO v1,2026-11-23,fuera de plazo,no aplica,,"Respuesta asistida conocida previamente durante las pruebas de instalación e interfaz."
-M2,manual,28,JS-103,Cambio por talla,CAMBIO_JALECO v1,2026-12-14,Elegible preliminarmente,no aplica,,"Tiempo original parcial: 8 s. Tiempo completo estimado con 20 s adicionales, segun comprobacion reportada en dos casos. Pendiente de medicion completa"
-M3,manual,27,JS-102,Producto defectuoso,GARANTIA_JALECO v1,2027-11-12,Evidencia pendiente,no aplica,,"Tiempo original parcial: 7 s. Tiempo completo estimado con 20 s adicionales, segun comprobacion reportada en dos casos. Pendiente de medicion completa."
-M4,manual,25,JS-104,Pedido incompleto,INCOMPLETO_JALECO v1,No aplica,Revisión humana,pendiente evidencia,,"Tiempo original parcial: 5 s. Tiempo completo estimado con 20 s adicionales, segun comprobacion reportada en dos casos. Pendiente de medicion completa."
-M5,manual,25,JS-104,Retracto,RETRACTO_CO v1,2026-11-24,"Fuera de plazo, sujeto a revisión",no aplica,,"Tiempo original parcial: 5 s. Tiempo completo estimado con 20 s adicionales, segun comprobacion reportada en dos casos. Pendiente de medicion completa."
-M6,manual,26,JS-101,Cambio por talla,CAMBIO_JALECO v1,2026-12-13,Elegible preliminarmente,no aplica,,"Tiempo original parcial: 6 s. Tiempo completo estimado con 20 s adicionales, segun comprobacion reportada en dos casos. Pendiente de medicion completa."
-M7,manual,25,JS-101,Producto defectuoso,GARANTIA_JALECO v1,2027-11-13,Elegible preliminarmente,no aplica,,"Tiempo original parcial: 5 s. Tiempo completo estimado con 20 s adicionales, segun comprobacion reportada en dos casos. Pendiente de medicion completa."
-M8,manual,24,JS-103,Pedido incompleto,INCOMPLETO_JALECO v1,No aplica,Revisión humana,no aplica,,"Tiempo original parcial: 4 s. Tiempo completo estimado con 20 s adicionales, segun comprobacion reportada en dos casos. Pendiente de medicion completa."
+M2,manual,28,JS-103,Cambio por talla,CAMBIO_JALECO v1,2026-12-14,Elegible preliminarmente,no aplica,,
+M3,manual,27,JS-102,Producto defectuoso,GARANTIA_JALECO v1,2027-11-12,Evidencia pendiente,no aplica,,
+M4,manual,25,JS-104,Pedido incompleto,INCOMPLETO_JALECO v1,No aplica,Revisión humana,pendiente evidencia,,
+M5,manual,25,JS-104,Retracto,RETRACTO_CO v1,2026-11-24,"Fuera de plazo, sujeto a revisión",no aplica,,
+M6,manual,26,JS-101,Cambio por talla,CAMBIO_JALECO v1,2026-12-13,Elegible preliminarmente,no aplica,,
+M7,manual,25,JS-101,Producto defectuoso,GARANTIA_JALECO v1,2027-11-13,Elegible preliminarmente,no aplica,,
+M8,manual,24,JS-103,Pedido incompleto,INCOMPLETO_JALECO v1,No aplica,Revisión humana,no aplica,,
 M1,asistido,13.22,JS-101,retracto,RETRACTO_CO v1,2026-11-23,"Fuera de plazo, sujeto a revisión",no aplica,2c5fec1f-b5fa-4817-8d46-a8911147e900,Evaluado el 2026-11-29. Radicación exitosa. No se muestra soporte pendiente en el dictamen visible.
 M2,asistido,11.16,JS-103,cambio_talla,CAMBIO_JALECO v1,2026-12-14,Elegible preliminarmente,no aplica,ed230e8b-4df0-41df-a4d6-8724e25f222a,Evaluado el 2026-11-29. Radicación exitosa. No se muestra soporte pendiente en el dictamen visible.
 M3,asistido,10.46,JS-102,defecto,GARANTIA_JALECO v1,2027-11-12,Evidencia pendiente,Número de serie,bef59ebf-c85e-4d78-9adf-f8e27f5b5457,Evaluado el 2026-11-29. Radicación exitosa.

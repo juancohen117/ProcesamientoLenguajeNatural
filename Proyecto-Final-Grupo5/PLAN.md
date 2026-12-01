@@ -32,6 +32,13 @@ In T3, the agent classifies the request and decides whether a follow-up refers t
 
 For a follow-up about the same claim, the agent retains the previous valid category and calls the order lookup again. The prompt distinguishes that follow-up from a new claim or an isolated question. The OpenRouter node is the single place to set the model and its generation parameters. The workflow pins Gemini 3.1 Flash-Lite with temperature 0, a 1,024-token output limit, an 18-second provider timeout, and zero automatic retries. T4 and T5 evidence records the original Nemotron baseline. The free Nemotron endpoint returned `503 AGENT_UNAVAILABLE` during the live T5 run. OpenRouter limits `:free` models to 50 requests per day on accounts with less than US$10 in lifetime credit purchases, and the team account holds US$5 in prepaid credits. Gemini 3.1 Flash-Lite is billed at US$0.25 per million input tokens and US$1.50 per million output tokens. Check the cost per request in the OpenRouter activity log after the first CA-01 smoke run. Nemotron remains the fallback, and switching back requires rerunning the contract suite. The agent runs up to three iterations. Compare a future model with the same contract tests and fresh sessions.
 
+### Discarded options
+
+- Google Sheets with Simple Memory, as in the course example. Sheets has no transactions or unique constraints, so concurrent confirmations could file duplicate cases. PostgreSQL provides least-privilege roles, a unique `draft_id`, and chat memory in its own schema.
+- Letting the model compute deadlines or decide eligibility. Date arithmetic in a language model is not reproducible. Deadlines and outcomes come from deterministic code that matches an independent oracle (CA-04).
+- Retrieval-augmented generation (RAG). The policies are few and structured, so the workflow reads them by category and effective date. Similarity search is not needed to select a versioned rule.
+- Filing from the chat. The separate filing webhook requires `draftId`, explicit `confirmed: true`, and session ownership, so no model output can create a case.
+
 ## HTTP contract
 
 Both endpoints accept `Content-Type: application/json`. `sessionId` is a UUID that stays the same throughout the conversation. Streamlit generates another UUID for each new session. The Streamlit server sends the Header Auth key as `X-Jaleco-Key`. Both published webhooks require this credential.
